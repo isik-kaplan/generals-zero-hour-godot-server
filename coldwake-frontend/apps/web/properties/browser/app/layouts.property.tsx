@@ -163,12 +163,11 @@ describe('every layout', () => {
   })
 
   test.prop([world])("says whose the game's pictures are, only while they are shown", async (w) => {
-    for (const layout of layouts.filter(({ segment }) => segment === '(site)' || segment === 'auth'))
+    for (const layout of layouts.filter(({ segment }) => segment === '(site)'))
       for (const on of [true, false]) {
         pictures.on = on
         await wrap(layout, 'anonymous', 'everything', w)
         expect(document.body.textContent?.includes('belong to Electronic Arts'), layout.segment).toBe(on)
-        if (layout.segment === 'auth') expect(document.querySelector('img[src^="/game-pictures/"]') !== null).toBe(on)
       }
   })
 

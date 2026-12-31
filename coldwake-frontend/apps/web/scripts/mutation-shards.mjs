@@ -379,8 +379,8 @@ export const SHARDS = {
     'src/components/app-matches/WatchShowcase.tsx',
     'src/components/app-matches/WeekChart.tsx',
     'src/components/app/Filters/FilterMenu.tsx',
-    'src/components/app/PixelArt.tsx',
-    'src/components/app/SceneArt.tsx',
+    'src/components/app/Units.tsx',
+    'src/components/app/sprites.ts',
     'src/lib/chartColor.ts',
     'src/lib/gameFiles.ts',
     'src/lib/gamePictures.ts',
@@ -538,7 +538,6 @@ export const SHARDS = {
     'src/lib/useRecord.ts',
   ],
   // The generated trees: almost half of what the shared components cost, so a shard of their own.
-  tree: ['src/components/app/Tree.tsx', 'src/components/app/trees.ts'],
   // The base components every screen is built from.
   base: [
     'src/components/base/avatar.tsx',

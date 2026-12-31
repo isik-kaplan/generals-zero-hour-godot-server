@@ -47,7 +47,7 @@ What the game sends here after a match, what counts, and how the match server le
   accounts staff gave the feature may.
 - `COLDWAKE__GAME_PICTURES_FOLDER`: the folder on the server with the pictures of the game.
 - `COLDWAKE__GAME_PICTURES`: whether the site shows them. They are mounted at `public/game-pictures`, and the folder is
-  not part of this project. Off to begin with; our own pixel art and a map's initials stand in. The pictures are Electronic
+  not part of this project. Off to begin with; our own emblems and a map's initials stand in. The pictures are Electronic
   Arts', whose published terms don't allow them on a website: look at that before turning it on in public.
 - `COLDWAKE__MATCHES__UDP_PORT`: the match server's port. It runs with `match-server` in `COMPOSE_PROFILES`.
 - `COLDWAKE__MATCHES__GAME_FILES`: the folder below.

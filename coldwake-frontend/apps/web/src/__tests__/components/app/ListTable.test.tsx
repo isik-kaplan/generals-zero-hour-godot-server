@@ -14,8 +14,6 @@ describe('ListTable', () => {
 
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getByText('No groups.').tagName).toBe('P')
-    // Under a drawn tree, not one growing: nothing is loading.
-    expect(document.querySelector('.tree--drawn svg')).toBeTruthy()
   })
 
   it('draws the table borderless, the panel around it having one', () => {

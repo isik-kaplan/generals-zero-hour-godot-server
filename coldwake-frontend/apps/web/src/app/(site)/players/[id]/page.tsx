@@ -52,7 +52,6 @@ export default async function PlayerPage({ params, searchParams }: Page) {
     const sum = (of: 'played' | 'won') => rows.reduce((all, each) => all + each[of], 0)
     return { side, played: sum('played'), won: sum('won') }
   })
-  const most = [...player.factions].sort((a, b) => b.played - a.played)[0]?.faction
   // Whom they play most, of those with a portrait.
   const [general] = player.factions
     .filter(({ faction }) => faction.endsWith('General'))
@@ -66,7 +65,6 @@ export default async function PlayerPage({ params, searchParams }: Page) {
       heading={player.username}
       back={{ href: '/leaderboard', label: t('matches:leaderboardTitle') }}
       picture="player"
-      scene={most && sideOf(most)}
       portrait={general && gamePicture(`generals/${general.faction}`)}
     >
       <Figures

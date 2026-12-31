@@ -59,7 +59,7 @@ describe('Api', () => {
   })
 
   it.each([
-    ['matches', (api: Api) => api.matches({ player: 'p1' }), 'GET', '/v0/matches/?player=p1'],
+    ['matches', (api: Api) => api.matches({ player: ['p1'] }), 'GET', '/v0/matches/?player=p1'],
     ['match', (api: Api) => api.match('m1'), 'GET', '/v0/matches/m1/'],
     ['ratings', (api: Api) => api.ratings({ season: '2027-Q1' }), 'GET', '/v0/ratings/?season=2027-Q1'],
     ['player', (api: Api) => api.player('p1'), 'GET', '/v0/players/p1/'],

@@ -145,8 +145,7 @@ describe('PlayerPage', () => {
     const { container } = await show()
 
     const worn = [...container.querySelectorAll('header img')].map((img) => img.getAttribute('src'))
-    // Behind it, the side they play most.
-    expect(worn).toEqual(['/there/scenes/usa', '/there/generals/GLAToxinGeneral'])
+    expect(worn).toEqual(['/there/generals/GLAToxinGeneral', '/pictures/units/pickup.png', '/pictures/units/buggy.png'])
   })
 
   it('is not found for somebody without a finished match', async () => {

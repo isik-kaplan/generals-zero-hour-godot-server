@@ -185,16 +185,16 @@ describe('MatchPage', () => {
     expect(screen.getByText('Nothing recorded in this match.')).toBeTruthy()
   })
 
-  it("wears the winner's side and the map, where this site has the game's pictures", async () => {
+  it("wears the map, where this site has the game's pictures", async () => {
     gamePicture.mockImplementation((name: string) => `/there/${name}`)
     read.mockResolvedValue({ data: match({ winning_team: 1 }) })
-    const { container, unmount } = await show()
+    const { container } = await show()
     const worn = (of: HTMLElement) => [...of.querySelectorAll('header img')].map((img) => img.getAttribute('src'))
-    expect(worn(container)).toEqual(['/there/scenes/china', '/there/maps/tournament desert'])
-    unmount()
-
-    read.mockResolvedValue({ data: match({ winning_team: null, players: [{ ...ANN, faction: 'Boss' }] }) })
-    expect(worn((await show()).container)[0]).toBe('/there/scenes/village')
+    expect(worn(container)).toEqual([
+      '/there/maps/tournament desert',
+      '/pictures/units/tank_battle.png',
+      '/pictures/units/tank_light.png',
+    ])
   })
 
   it('tells computers of the same name apart, among the players and in the course', async () => {

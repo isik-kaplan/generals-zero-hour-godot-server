@@ -12,8 +12,6 @@ import {
 import { Paginator } from '@/components/app/Paginator'
 import { SessionWatcher } from '@/components/app/SessionWatcher'
 import { ThemeToggle } from '@/components/app/ThemeToggle'
-import { TREES, TREE_NAMES, Tree, TreeType } from '@/components/app/Tree'
-import { treeGeometry } from '@/components/app/trees'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/base/avatar'
 import {
   Card,
@@ -354,100 +352,6 @@ describe('the sidebar', () => {
       const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
       expect(() => render(lone)).toThrow('useSidebar must be used within a SidebarProvider.')
       quiet.mockRestore()
-    }
-  )
-})
-
-describe('a tree', () => {
-  const choice = fc.constantFrom<(typeof TREE_NAMES)[number] | typeof TreeType.RANDOM | undefined>(
-    ...TREE_NAMES,
-    TreeType.RANDOM,
-    undefined
-  )
-  const color = fc.option(fc.constantFrom('red', 'rgb(1, 2, 3)'), { nil: undefined })
-
-  test.prop([choice, fc.boolean(), fc.boolean(), fc.boolean(), color, words], {
-    // Growing and drawn, bare and leafed, chosen and not, and every color given: each branch every run.
-    examples: [
-      ['oak', true, false, true, 'red', 'Loading'],
-      [undefined, false, true, false, undefined, 'x'],
-      [TreeType.RANDOM, false, false, true, undefined, 'x'],
-    ],
-  })(
-    'is a status only while it grows, drops its leaves when bare, and wears the colors it is given',
-    (treeType, loading, bare, sway, given, label) => {
-      freshDom()
-      const { container } = render(
-        <Tree
-          treeType={treeType}
-          loading={loading}
-          bare={bare}
-          sway={sway}
-          label={label}
-          branchColor={given}
-          leafColor={given}
-          groundColor={given}
-        />
-      )
-      const tree = container.firstChild as HTMLElement
-
-      expect(tree.getAttribute('role')).toBe(loading ? 'status' : null)
-      expect(tree.getAttribute('aria-label')).toBe(loading ? label : null)
-      expect(tree.getAttribute('aria-hidden')).toBe(loading ? null : 'true')
-      expect(tree.classList.contains('tree--drawn')).toBe(!loading)
-      expect(tree.classList.contains('tree--no-sway')).toBe(!sway)
-      const leaves = container.querySelectorAll('.tree__leaf').length
-      if (bare || (treeType && treeType !== TreeType.RANDOM && TREES[treeType].leaf === 'none')) expect(leaves).toBe(0)
-      else if (treeType && treeType !== TreeType.RANDOM) expect(leaves).toBeGreaterThan(0)
-      if (given) {
-        expect(container.querySelector('g[stroke]')?.getAttribute('stroke')).toBe(given)
-        expect(container.querySelector('stop')?.getAttribute('stop-color')).toBe(given)
-      }
-    }
-  )
-
-  const planted = fc.oneof(fc.integer(), fc.string(), fc.constant(undefined))
-  const pathsOf = (scope: ParentNode) =>
-    [...scope.querySelectorAll('.tree__segment')].map((segment) => segment.getAttribute('d'))
-
-  test.prop([choice, planted], {
-    // A number, a name and nothing at all, each beside a named type and without one: every arm every run.
-    examples: [
-      ['oak', 7],
-      ['oak', 'acme'],
-      ['oak', undefined],
-      [undefined, 7],
-      [undefined, 'acme'],
-      [undefined, undefined],
-      [TreeType.RANDOM, 12],
-    ],
-  })('grows the individual its seed names, and the species too where no type was named', (treeType, seed) => {
-    freshDom()
-    const { container } = render(
-      <div>
-        <Tree treeType={treeType} seed={seed} />
-        <span />
-        <Tree treeType={treeType} seed={seed} />
-      </div>
-    )
-
-    const [first, second] = [...container.querySelectorAll('svg')]
-    expect(pathsOf(first).length).toBeGreaterThan(0)
-    // One drawing in two slots, which is the thing the instance id alone cannot give and the point of a seed.
-    const settled = seed !== undefined || (treeType !== undefined && treeType !== TreeType.RANDOM)
-    if (settled) expect(pathsOf(first)).toEqual(pathsOf(second))
-  })
-
-  // A seed that moves - a slider, or a list long enough to name hundreds of things - would otherwise
-  // keep every drawing it ever grew. What the bound costs is the regrowing, never the answer.
-  test.prop([fc.constantFrom('sapling' as const, 'ancient' as const)], { numRuns: 2 })(
-    'keeps a bounded number of drawings, however far a seed moves',
-    (name) => {
-      const first = treeGeometry(name, -999)
-      for (let seed = 0; seed < 300; seed += 1) treeGeometry(name, 500_000 + seed)
-
-      expect(treeGeometry(name, -999)).not.toBe(first)
-      expect(treeGeometry(name, -999)).toEqual(first)
     }
   )
 })

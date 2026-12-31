@@ -14,8 +14,8 @@ import { playerName } from '@/components/app-matches/PlayerName'
 import { ReplayPlayer } from '@/components/app-matches/ReplayPlayer'
 import { WatchClosed } from '@/components/app-matches/WatchClosed'
 import { DetailPanel, DetailRow } from '@/components/app/DetailPanel'
-import { SceneArt } from '@/components/app/SceneArt'
 import { TablePanel } from '@/components/app/TablePanel'
+import { Units } from '@/components/app/Units'
 import { When } from '@/components/app/When'
 import { Badge } from '@/components/base/badge'
 import { Button } from '@/components/base/button'
@@ -24,7 +24,7 @@ import { sUseTranslation } from '@/i18n'
 import { gamePicture } from '@/lib/gamePictures'
 import { siblingOrigin } from '@/lib/hosts'
 import { statisticsOf } from '@/lib/matchCourse'
-import { formatName, mapPath, matchLength, numberedPlayers, sideOf } from '@/lib/matches'
+import { formatName, mapPath, matchLength, numberedPlayers } from '@/lib/matches'
 import { momentsOf } from '@/lib/moments'
 import { requestOrigin } from '@/lib/requestOrigin'
 import { serverApi } from '@/lib/serverApi'
@@ -51,7 +51,6 @@ export default async function MatchPage({ params }: Asked) {
     faction: seats.get(player.seat)?.faction || player.faction,
   }))
   const match = { ...read, players, statistics: course ? statisticsOf(course) : read.statistics }
-  const first = players.find(({ team }) => team === match.winning_team) ?? players[0]
   const disputed = match.status === 'disputed'
   const quick = match.quick && (match.rated ? t('matches:quickMatchRated') : t('matches:quickMatch'))
   const files = siblingOrigin(requestOrigin(requestHeaders), 'api')
@@ -68,7 +67,6 @@ export default async function MatchPage({ params }: Asked) {
         </Link>
       }
       back={{ href: '/matches', label: t('matches:allMatches') }}
-      scene={sideOf(first.faction)}
       portrait={gamePicture(`maps/${match.map.toLowerCase()}`)}
       badge={
         disputed ? (
@@ -98,11 +96,9 @@ export default async function MatchPage({ params }: Asked) {
           moments={moments}
           colors={colors}
           poster={
-            <SceneArt
-              pictures={['battle']}
-              pixels="night"
-              pixelsAt="68%"
-              className="absolute inset-0 -z-10 opacity-40"
+            <Units
+              units={['tank_battle', '<tank_heavy']}
+              className="absolute inset-x-0 bottom-6 -z-10 justify-center gap-24 opacity-50"
             />
           }
         />
