@@ -69,19 +69,11 @@ describe('HomePage', () => {
   })
 
   it.each([
-    ['their apps', {}, [['Your apps', '/applications']]],
-    [
-      'the admin alone while there are no apps here',
-      { is_superuser: true, applications_on: false },
-      [['Admin', '/admin']],
-    ],
+    ['no admin that is not theirs', {}, []],
     [
       'whichever part of the admin is theirs',
       { is_superuser: true, permissions: ['users:manage:user'] },
-      [
-        ['Your apps', '/applications'],
-        ['Admin', '/admin'],
-      ],
+      [['Admin', '/admin']],
     ],
   ])('leads anybody signed in to %s', async (_what, fields, there) => {
     getSession.mockResolvedValue(JANE)

@@ -21,6 +21,5 @@ What the public site and the player's pages look like, and why. The colours and 
   width. Lists are tables with rows 56 px high, on phones two lines or fewer columns, never scrolled sideways.
 - **Filters**: one kind of dropdown, all on one line while there is room, each saying its value in its field. Everything
   asked for is in the address.
-- **Charts**: a line for each player or side in the marks' colours, bars in a dull orange, the numbers as a table beneath,
-  the library's licence line under each.
+- **Charts**: a line for each player or side in the marks' colours, bars in a dull orange, the numbers as a table beneath.
 - **Motion**: small, and none for whoever asks for less.

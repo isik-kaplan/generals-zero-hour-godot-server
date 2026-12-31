@@ -1,5 +1,7 @@
 'use client'
 
+import 'uplot/dist/uPlot.min.css'
+
 import { useEffect, useRef, useState } from 'react'
 
 import { ListTable } from '@/components/app/ListTable'
@@ -12,8 +14,9 @@ import { TURNS_A_SECOND, matchLength } from '@/lib/matches'
 import { jumpTo } from '@/lib/replayJump'
 import { cn } from '@/lib/utils'
 
-import type { IChartApi, UTCTimestamp } from 'lightweight-charts'
+import { plotOptions } from './plot'
 import { useTheme } from 'next-themes'
+import type uPlot from 'uplot'
 
 /** One line. `at` is seconds, of the match or of the calendar; null leaves a gap. `color` names a variable of the
  *  stylesheet. */
@@ -23,8 +26,7 @@ export type ChartMark = { line: number; at: number; text: string }
 // One and the same at every render, or the chart would be drawn anew each time.
 const NONE: ChartMark[] = []
 
-/** Values over time, drawn by TradingView's Lightweight Charts, whose licence asks for the line beneath. A canvas says
- *  nothing to a screen reader or the keyboard, so the same numbers stand in a table. With `jumps`, pressing a moment
+/** Values over time. A canvas says nothing to a screen reader or the keyboard, so the same numbers stand in a table. With `jumps`, pressing a moment
  *  sends the replay player on this page there. */
 export function TimeChart({
   label,
@@ -59,88 +61,97 @@ export function TimeChart({
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 0 })
   const amount = (value: number) => number.format(value) + (percent ? '%' : '')
 
+  const valueAt = (line: Line, at?: number) => line.points.find((point) => point.at === at)?.value ?? null
+  const times = [...new Set(lines.flatMap(({ points }) => points.map(({ at }) => at)))].sort((a, b) => a - b)
+
   useEffect(() => {
     const element = holder.current!
-    let chart: IChartApi | undefined
+    let plot: uPlot | undefined
     let gone = false
-    const color = (token: string) => chartColor(element, token)
-    import('lightweight-charts')
-      .then(({ createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries }) => {
+    let at: number | undefined
+    const press = () => at !== undefined && jumpTo(at)
+    const size = () => ({ width: element.clientWidth, height: element.clientHeight })
+    const resized = new ResizeObserver(() => plot?.setSize(size()))
+    import('uplot')
+      .then(({ default: Plot }) => {
         if (gone) return
-        chart = createChart(element, {
-          autoSize: true,
-          layout: {
-            background: { color: 'transparent' },
-            textColor: color('--muted-foreground'),
-            fontFamily: getComputedStyle(element).fontFamily,
-            attributionLogo: false,
-          },
-          grid: { vertLines: { visible: false }, horzLines: { color: color('--border') } },
-          rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.15, bottom: bars ? 0 : 0.08 } },
-          timeScale: {
-            borderColor: color('--border'),
-            fixLeftEdge: true,
-            fixRightEdge: true,
-            tickMarkFormatter: (at: UTCTimestamp) => clock(at),
-          },
-          localization: { timeFormatter: (at: UTCTimestamp) => clock(at) },
-          crosshair: {
-            mode: CrosshairMode.Magnet,
-            horzLine: { visible: false, labelVisible: false },
-            vertLine: { color: color('--muted-foreground'), labelBackgroundColor: color('--secondary') },
-          },
-          // The page scrolls, not the chart: it always shows the whole time.
-          handleScroll: false,
-          handleScale: false,
-        })
-        for (const [index, line] of lines.entries()) {
-          const options = {
-            color: color(line.color),
-            priceLineVisible: false,
-            lastValueVisible: false,
-            // Nothing drawn here has halves, so its scale names none.
-            priceFormat: {
-              type: 'custom' as const,
-              minMove: 1,
-              formatter: (value: number) => (Number.isInteger(value) ? amount(value) : ''),
+        const color = (token: string) => chartColor(element, token)
+        const common = plotOptions(element, color, amount)
+        const [x, y] = common.axes
+        // Bars stand half beside their time, and a single time needs some room of its own.
+        const beside = bars || times.length < 2 ? ((times[1] ?? times[0] + 2) - times[0]) / 2 : 0
+        plot = new Plot(
+          {
+            ...common,
+            ...size(),
+            padding: [16, 0, 0, 24],
+            scales: {
+              x: { time: false, range: (_, min, max) => [min - beside, max + beside] },
+              y: bars ? { range: (_, _min, max) => [0, Math.max(1, max)] } : {},
             },
-          }
-          const series = bars
-            ? chart.addSeries(HistogramSeries, options)
-            : chart.addSeries(LineSeries, { ...options, lineWidth: 2 })
-          series.setData(
-            line.points.map(({ at, value }) => ({ time: at as UTCTimestamp, ...(value !== null && { value }) }))
-          )
-          createSeriesMarkers(
-            series,
-            marks
-              .filter((mark) => mark.line === index)
-              .map(({ at, text }) => ({
-                time: at as UTCTimestamp,
-                text,
-                position: 'aboveBar',
-                shape: 'square',
-                size: 0.6,
-                color: color(line.color),
-              }))
-          )
-        }
-        chart.timeScale().fitContent()
-        chart.subscribeCrosshairMove(({ time }) => setPointed(time as number | undefined))
-        if (jumps) chart.subscribeClick(({ time }) => time !== undefined && jumpTo(time as number))
+            axes: [
+              {
+                ...x,
+                // Names real times only, as many as there is room for.
+                splits: (self) => {
+                  const every = Math.ceil(times.length / Math.max(1, Math.floor(self.width / 90)))
+                  return times.filter((_, index) => index % every === 0)
+                },
+                values: (_, splits) => splits.map(clock),
+              },
+              y,
+            ],
+            series: [
+              {},
+              ...lines.map((line) => ({
+                stroke: color(line.color),
+                width: 2,
+                ...(bars && { fill: color(line.color), width: 0, paths: Plot.paths.bars!({ size: [0.9, 60] }) }),
+                ...(bars && { points: { show: false } }),
+              })),
+            ],
+            hooks: {
+              setCursor: [
+                ({ cursor }) => {
+                  at = typeof cursor.idx === 'number' && cursor.left! >= 0 ? times[cursor.idx] : undefined
+                  setPointed(at)
+                },
+              ],
+              draw: [
+                (self) => {
+                  self.ctx.save()
+                  self.ctx.font = `${12 * devicePixelRatio}px ${getComputedStyle(element).fontFamily}`
+                  self.ctx.textAlign = 'center'
+                  for (const mark of marks) {
+                    const value = valueAt(lines[mark.line], mark.at)
+                    if (value === null) continue
+                    self.ctx.fillStyle = color(lines[mark.line].color)
+                    const [left, top] = [self.valToPos(mark.at, 'x', true), self.valToPos(value, 'y', true)]
+                    self.ctx.fillText(mark.text, left, top - 8 * devicePixelRatio)
+                  }
+                  self.ctx.restore()
+                },
+              ],
+            },
+          },
+          [times, ...lines.map((line) => times.map((time) => valueAt(line, time)))],
+          element
+        )
+        resized.observe(element)
+        if (jumps) element.addEventListener('click', press)
       })
       // The table still has it all.
       .catch(() => setFailed(true))
     return () => {
       gone = true
-      chart?.remove()
+      resized.disconnect()
+      element.removeEventListener('click', press)
+      plot?.destroy()
     }
     // Drawn anew for new numbers or another theme; the rest is made anew at every render and does the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, marks, resolvedTheme])
 
-  const valueAt = (line: Line, at?: number) => line.points.find((point) => point.at === at)?.value ?? null
-  const times = [...new Set(lines.flatMap(({ points }) => points.map(({ at }) => at)))].sort((a, b) => a - b)
   return (
     <figure className="flex min-w-0 flex-col gap-2 p-4">
       <figcaption className="sr-only">{label}</figcaption>
@@ -158,43 +169,38 @@ export function TimeChart({
         })}
       </p>
       {!failed && <div ref={holder} aria-hidden className={cn('w-full', jumps && 'cursor-pointer', className)} />}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <details className="min-w-0 grow">
-          <summary className="cursor-pointer">{t('matches:chartTable')}</summary>
-          <div className="mt-2 max-h-80 overflow-auto border border-border text-foreground">
-            <ListTable rows={times.length} empty={null}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{time}</TableHead>
-                  {lines.map(({ name }) => (
-                    <TableHead key={name} className="text-right">
-                      {name}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody className="tabular-nums">
-                {times.map((at) => (
-                  <TableRow key={at}>
-                    <TableCell>{clock(at)}</TableCell>
-                    {lines.map((line) => {
-                      const value = valueAt(line, at)
-                      return (
-                        <TableCell key={line.name} className="text-right">
-                          {value === null ? '–' : amount(value)}
-                        </TableCell>
-                      )
-                    })}
-                  </TableRow>
+      <details className="min-w-0 text-xs text-muted-foreground">
+        <summary className="cursor-pointer">{t('matches:chartTable')}</summary>
+        <div className="mt-2 max-h-80 overflow-auto border border-border text-foreground">
+          <ListTable rows={times.length} empty={null}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{time}</TableHead>
+                {lines.map(({ name }) => (
+                  <TableHead key={name} className="text-right">
+                    {name}
+                  </TableHead>
                 ))}
-              </TableBody>
-            </ListTable>
-          </div>
-        </details>
-        <a href="https://www.tradingview.com/" className="underline-offset-4 hover:underline">
-          TradingView Lightweight Charts™, © 2025 TradingView, Inc.
-        </a>
-      </div>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="tabular-nums">
+              {times.map((at) => (
+                <TableRow key={at}>
+                  <TableCell>{clock(at)}</TableCell>
+                  {lines.map((line) => {
+                    const value = valueAt(line, at)
+                    return (
+                      <TableCell key={line.name} className="text-right">
+                        {value === null ? '–' : amount(value)}
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </ListTable>
+        </div>
+      </details>
     </figure>
   )
 }

@@ -14,7 +14,7 @@ import { Units } from '@/components/app/Units'
 import { Button } from '@/components/base/button'
 
 import { sUseTranslation } from '@/i18n'
-import { applicationsAreOn, mayEnterAdmin } from '@/lib/access'
+import { mayEnterAdmin } from '@/lib/access'
 import { getSession } from '@/lib/getSession'
 import { DOWNLOAD_PAGE, UNLISTED } from '@/lib/matches'
 import { serverApi } from '@/lib/serverApi'
@@ -76,20 +76,11 @@ export default async function HomePage() {
                 </Button>
               )}
             </div>
-            {(applicationsAreOn(me) || (me && mayEnterAdmin(me))) && (
-              <div className="flex flex-wrap gap-2">
-                {applicationsAreOn(me) && (
-                  <Button size="sm" variant="outline" render={<Link href="/applications" />}>
-                    {t('auth:homeApplicationsLink')}
-                  </Button>
-                )}
-                {me && mayEnterAdmin(me) && (
-                  // A plain link: the admin is another host, which /admin redirects to.
-                  <Button size="sm" variant="outline" render={<a href="/admin" />}>
-                    {t('auth:homeAdminLink')}
-                  </Button>
-                )}
-              </div>
+            {me && mayEnterAdmin(me) && (
+              // A plain link: the admin is another host, which /admin redirects to.
+              <Button size="sm" variant="outline" className="self-start" render={<a href="/admin" />}>
+                {t('auth:homeAdminLink')}
+              </Button>
             )}
           </div>
           <div aria-hidden className="flex flex-col gap-6 max-lg:hidden">

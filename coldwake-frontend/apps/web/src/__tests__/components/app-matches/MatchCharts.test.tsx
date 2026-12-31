@@ -4,59 +4,37 @@ import { tellTime } from '@/lib/replayJump'
 
 import { courseSeat, rowsIn } from '../../support/matches'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Range = { from: number; to: number }
-type Options = {
-  color: string
-  visible?: boolean
-  priceFormat: { formatter: (value: number) => string }
-  autoscaleInfoProvider: (own: () => { priceRange: { minValue: number; maxValue: number } } | null) => object
-}
-const library = vi.hoisted(() => ({ createChart: vi.fn() }))
-vi.mock('lightweight-charts', () => ({ ...library, CrosshairMode: { Magnet: 1 }, LineSeries: 'line' }))
+const library = vi.hoisted(() => ({ make: vi.fn() }))
+vi.mock('uplot', () => ({
+  default: class {
+    constructor(...from: unknown[]) {
+      return library.make(...from) as object
+    }
+  },
+}))
 vi.mock('@/lib/chartColor', () => ({ chartColor: (_: HTMLElement, token: string) => token, hexColor: () => '#ffffff' }))
 const jumpTo = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/replayJump', async (real) => ({ ...(await real<object>()), jumpTo }))
 
-/** A chart as the library makes one, ten pixels a value. */
-function aChart() {
-  const heard: { move?: (at: { time?: number }) => void; press?: (at: { time?: number }) => void } = {}
-  const drawn: { options: Options; pane: number; data: { time: number; value?: number }[] }[] = []
-  let range: Range | null = null
-  let ranged = (_: Range | null) => {}
-  const panes = Array.from({ length: 8 }, () => ({ setStretchFactor: vi.fn() }))
-  const chart = {
-    heard,
-    drawn,
-    range: () => range,
-    forget: () => (range = null),
-    drag: (to: Range) => {
-      range = to
-      ranged(to)
-    },
-    remove: vi.fn(),
-    panes: () => panes,
-    addSeries: (_: string, options: Options, pane: number) => {
-      const series = { options, pane, data: [] as { time: number }[] }
-      drawn.push(series)
-      return {
-        setData: (data: { time: number }[]) => (series.data = data),
-        applyOptions: (more: object) => Object.assign(series.options, more),
-      }
-    },
-    timeScale: () => ({
-      width: () => 500,
-      getVisibleLogicalRange: () => range,
-      setVisibleLogicalRange: (to: Range) => chart.drag(to),
-      subscribeVisibleLogicalRangeChange: (hear: typeof ranged) => (ranged = hear),
-      logicalToCoordinate: (value: number) => (Number.isInteger(value) ? (value - (range?.from ?? 0)) * 10 : 0),
-      coordinateToLogical: (x: number) => (x < 0 ? null : x / 10 + (range?.from ?? 0)),
-    }),
-    subscribeCrosshairMove: (hear: typeof heard.move) => (heard.move = hear),
-    subscribeClick: (hear: typeof heard.press) => (heard.press = hear),
-  }
-  return chart
+type Options = {
+  height: number
+  scales: { y: { range: (_: unknown, min: number, max: number | null) => number[] } }
+  axes: { show?: boolean; values: (_: unknown, splits: number[]) => string[] }[]
+  series: { stroke?: string }[]
+}
+/** The charts drawn, each as the library was asked for it. */
+let charts: ReturnType<typeof aChart>[] = []
+function aChart(options: Options, data: (number | null)[][]) {
+  return { options, data, setScale: vi.fn(), setSeries: vi.fn(), setSize: vi.fn(), destroy: vi.fn() }
+}
+const resize = vi.hoisted(() => ({ now: () => {} }))
+/** What is shown, by the numbers of the values: the library is told seconds. */
+const range = () => {
+  const [name, { min, max }] = charts[0].setScale.mock.lastCall!
+  expect(name).toBe('x')
+  return { from: min / 10 - 1, to: max / 10 - 1 }
 }
 
 // Seven minutes.
@@ -84,10 +62,9 @@ const COURSE = {
   ],
 }
 
-let chart: ReturnType<typeof aChart>
 async function show(jumps = true) {
   const shown = render(<MatchCharts course={COURSE} names={['Ann', 'Ben']} jumps={jumps} />)
-  await waitFor(() => expect(chart.range()).not.toBeNull())
+  await waitFor(() => expect(charts).toHaveLength(8))
   return shown
 }
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
@@ -96,35 +73,62 @@ const playhead = (container: HTMLElement) => container.querySelector<HTMLElement
 /** The element the chart is drawn in. */
 const canvas = (container: HTMLElement) => container.querySelector('div.absolute.inset-0')!
 
+/** 440 pixels for 44 values: ten a value of ten seconds, the first of which stands at 0. */
+const WIDE = 440
+/** The simulated browser's own pointer events know no place. */
+const pointer = (container: HTMLElement, type: string, x: number, buttons = 1) =>
+  fireEvent(canvas(container), new MouseEvent(type, { bubbles: true, clientX: x, buttons }))
+const drag = (container: HTMLElement, by: number) => {
+  pointer(container, 'pointerdown', 200)
+  pointer(container, 'pointermove', 200 + by)
+}
+
 describe('MatchCharts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    chart = aChart()
-    library.createChart.mockImplementation(() => chart)
+    charts = []
+    library.make.mockImplementation((options: Options, data: number[][]) => {
+      charts.push(aChart(options, data))
+      return charts.at(-1)
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDE + 64)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(hear: () => void) {
+          resize.now = hear
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('draws a chart for each measure over the same time, a line a player, none after a defeat', async () => {
     await show()
 
-    expect(chart.drawn.map(({ pane }) => pane)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7])
-    const [ann, ben] = chart.drawn
-    expect(ann.data[0]).toEqual({ time: 10, value: 5000 })
-    // Three more, empty ones: there is room for what is written at the end.
-    expect([ann.data.length, ann.data.at(-1)]).toEqual([45, { time: 450 }])
-    expect(ben.data.filter(({ value }) => value !== undefined)).toHaveLength(11)
+    const [army] = charts
+    expect(army.data[0].slice(0, 2)).toEqual([10, 20])
+    expect(army.data[1]).toEqual(Array(42).fill(5000))
+    expect(army.data[2].filter((value) => value !== null)).toHaveLength(11)
     // Her yellow would not be seen on white.
-    expect(ann.options.color).not.toBe('#dde20d')
-    expect(ben.options.color).toBe('#ff0000')
-    expect(ann.options.priceFormat.formatter(5000)).toBe('5,000')
-    expect(ann.options.priceFormat.formatter(0.5)).toBe('')
-    const scale = ann.options.autoscaleInfoProvider
-    expect(scale(() => ({ priceRange: { minValue: 3, maxValue: 9 } }))).toEqual({
-      priceRange: { minValue: 0, maxValue: 9 },
-    })
-    expect(scale(() => null)).toEqual({ priceRange: { minValue: 0, maxValue: 1 } })
-    const [, options] = library.createChart.mock.calls[0]
-    expect(options.timeScale.tickMarkFormatter(60)).toBe('1:00')
-    expect(options.localization.timeFormatter(90)).toBe('1:30')
+    expect(army.options.series[1].stroke).not.toBe('#dde20d')
+    expect(army.options.series[2].stroke).toBe('#ff0000')
+    // Every chart starts at nothing, with room above for what is written there.
+    expect(army.options.scales.y.range(null, 3, 7)).toEqual([0, 10])
+    expect(army.options.scales.y.range(null, 0, null)[1]).toBeGreaterThan(1)
+    const [time, amount] = army.options.axes
+    expect(time.values(null, [60, 90])).toEqual(['1:00', '1:30'])
+    expect(amount.values(null, [5000, 0.5])).toEqual(['5,000', ''])
+    // Only the lowest names the time.
+    expect(charts.map(({ options }) => options.axes[0].show)).toEqual([...Array(7).fill(false), true])
+    act(() => resize.now())
+    expect(charts[0].setSize).toHaveBeenCalledExactlyOnceWith({ width: WIDE + 64, height: 148 })
+    expect(charts[7].setSize).toHaveBeenCalledExactlyOnceWith({ width: WIDE + 64, height: 176 })
   })
 
   it('marks what happened above the charts, a row a player, and goes there', async () => {
@@ -138,12 +142,15 @@ describe('MatchCharts', () => {
     fireEvent.click(marks[1])
     expect(jumpTo).toHaveBeenLastCalledWith(195)
 
-    // Ten pixels a value of ten seconds, the first of which stands at 0.
-    const lane = container.querySelector<HTMLElement>('div[style*="--gutter"]')!
+    const lane = container.querySelector<HTMLElement>('div[style*="--zero"]')!
     const scale = () => ['--zero', '--second'].map((name) => lane.style.getPropertyValue(name))
     expect(scale()).toEqual(['-10px', '1px'])
-    act(() => chart.drag({ from: 5.5, to: 20 }))
-    expect(scale()).toEqual(['-65px', '1px'])
+    press('5 minutes')
+    drag(container, -WIDE)
+    // The last thirty of the 44.
+    const [zero, second] = scale().map(parseFloat)
+    expect(zero).toBeCloseTo(-15 * (WIDE / 30))
+    expect(second).toBeCloseTo(WIDE / 300)
 
     press('Ann')
     expect(screen.queryByRole('button', { name: /^Ann reached/ })).toBeNull()
@@ -157,33 +164,43 @@ describe('MatchCharts', () => {
   })
 
   it('says what everybody had at the time pointed at, or at the end', async () => {
-    await show()
+    const { container } = await show()
+    const point = (x: number) => pointer(container, 'pointermove', x, 0)
     expect(title(/^Army value/)).toBe('Army value5,000–')
     expect(screen.getByText('7:00', { selector: 'strong' })).toBeTruthy()
-    act(() => chart.heard.move!({ time: 50 }))
+    point(40)
     expect(title(/^Army value/)).toBe('Army value5,0000')
     expect(title(/^Income a minute \(3/)).toMatch(/300300$/)
     expect(screen.getByText('0:50', { selector: 'strong' })).toBeTruthy()
     // The room after the end is no time of the match.
-    act(() => chart.heard.move!({ time: 450 }))
+    point(435)
     expect(screen.getByText('7:00', { selector: 'strong' })).toBeTruthy()
-    act(() => chart.heard.move!({}))
+    point(40)
+    fireEvent.pointerLeave(canvas(container))
     expect(screen.getByText('7:00', { selector: 'strong' })).toBeTruthy()
   })
 
   it('sends the player to the moment pressed, where there is one to watch', async () => {
-    const { unmount } = await show()
-    chart.heard.press!({})
+    const { container, unmount } = await show()
+    const click = (on: HTMLElement, x: number) => fireEvent.click(canvas(on), { clientX: x })
+    click(container, WIDE + 20)
     expect(jumpTo).not.toHaveBeenCalled()
-    chart.heard.press!({ time: 60 })
+    pointer(container, 'pointerdown', 50)
+    pointer(container, 'pointermove', 52)
+    click(container, 52)
     expect(jumpTo).toHaveBeenCalledExactlyOnceWith(60)
+    // Letting go after dragging is no press.
+    drag(container, -100)
+    click(container, 100)
+    expect(jumpTo).toHaveBeenCalledOnce()
     expect(screen.getByText(/Press a moment to watch it/)).toBeTruthy()
     unmount()
-    expect(chart.remove).toHaveBeenCalledOnce()
+    for (const { destroy } of charts) expect(destroy).toHaveBeenCalledOnce()
 
-    chart = aChart()
-    await show(false)
-    expect(chart.heard.press).toBeUndefined()
+    charts = []
+    const without = await show(false)
+    click(without.container, 50)
+    expect(jumpTo).toHaveBeenCalledOnce()
     expect(screen.queryByText(/Press a moment to watch it/)).toBeNull()
   })
 
@@ -197,68 +214,70 @@ describe('MatchCharts', () => {
     expect(playhead(container).style.transform).toBe('translateX(0px)')
     // It moves with what is shown, and out of sight.
     act(() => tellTime(35))
-    act(() => chart.drag({ from: 1, to: 20 }))
-    expect(playhead(container).style.transform).toBe('translateX(15px)')
-    act(() => chart.drag({ from: 10, to: 20 }))
+    press('5 minutes')
+    expect(playhead(container).style.transform).toBe(`translateX(${2.5 * (WIDE / 30)}px)`)
+    drag(container, -WIDE)
     expect(playhead(container).hidden).toBe(true)
-    act(() => chart.drag({ from: 0, to: 20 }))
+    press('All')
+    expect(playhead(container).hidden).toBe(false)
     act(() => tellTime())
     expect(playhead(container).hidden).toBe(true)
   })
 
   it('shows a part of the match, never more than there is', async () => {
-    await show()
+    const { container } = await show()
     const whole = { from: 0, to: 44 }
-    expect(chart.range()).toEqual(whole)
+    expect(range()).toEqual(whole)
     expect(screen.queryByRole('button', { name: '10 minutes' })).toBeNull()
     press('5 minutes')
-    expect(chart.range()).toEqual({ from: 0, to: 30 })
+    expect(range()).toEqual({ from: 0, to: 30 })
     press('Closer')
-    expect(chart.range()).toEqual({ from: 7.5, to: 22.5 })
+    expect(range()).toEqual({ from: 7.5, to: 22.5 })
     press('2 minutes')
-    expect(chart.range()).toEqual({ from: 7.5, to: 19.5 })
+    expect(range()).toEqual({ from: 7.5, to: 19.5 })
     press('Farther')
     press('Farther')
     press('Farther')
-    expect(chart.range()).toEqual(whole)
-    act(() => chart.drag({ from: 40, to: 60 }))
-    expect(chart.range()).toEqual({ from: 24, to: 44 })
+    expect(range()).toEqual(whole)
+    press('5 minutes')
+    drag(container, -WIDE)
+    expect(range()).toEqual({ from: 14, to: 44 })
     press('All')
-    expect(chart.range()).toEqual(whole)
+    expect(range()).toEqual(whole)
   })
 
   it('zooms by the wheel only with a key, and moves sideways, so the page still scrolls', async () => {
     const { container } = await show()
     const wheel = (how: WheelEventInit) => fireEvent.wheel(canvas(container), { cancelable: true, ...how })
     expect(wheel({ deltaY: 40 })).toBe(true)
-    expect(chart.range()).toEqual({ from: 0, to: 44 })
+    expect(range()).toEqual({ from: 0, to: 44 })
 
     // Closer around what the pointer is on.
     expect(wheel({ deltaY: -500, ctrlKey: true, clientX: 200 })).toBe(false)
-    expect(chart.range()!.from).toBeCloseTo(20 - 20 * Math.exp(-0.5))
-    expect(chart.range()!.to).toBeCloseTo(20 + 24 * Math.exp(-0.5))
-    act(() => chart.drag({ from: 10, to: 20 }))
+    expect(range().from).toBeCloseTo(20 - 20 * Math.exp(-0.5))
+    expect(range().to).toBeCloseTo(20 + 24 * Math.exp(-0.5))
+    const { from } = range()
     wheel({ deltaY: 10, metaKey: true, clientX: -5 })
-    expect(chart.range()!.from).toBe(10)
-    act(() => chart.drag({ from: 10, to: 20 }))
-    expect(wheel({ deltaX: 50 })).toBe(false)
-    expect(chart.range()).toEqual({ from: 11, to: 21 })
+    expect(range().from).toBeCloseTo(from)
+    const before = range()
+    expect(wheel({ deltaX: 44 })).toBe(false)
+    expect(range().from).toBeCloseTo(before.from + (before.to - before.from) / 10)
   })
 
   it('takes players away and brings them back', async () => {
     await show()
     const ben = screen.getByRole('button', { name: 'Ben' })
     fireEvent.click(ben)
-    expect(chart.drawn.map(({ options }) => options.visible)).toEqual(Array(8).fill([undefined, false]).flat())
+    for (const { setSeries } of charts) expect(setSeries).toHaveBeenLastCalledWith(2, { show: false })
     expect(ben.getAttribute('aria-pressed')).toBe('false')
     expect(title(/^Army value/)).toBe('Army value5,000')
     fireEvent.click(ben)
-    expect(chart.drawn[1].options.visible).toBe(true)
+    expect(charts[0].setSeries).toHaveBeenLastCalledWith(2, { show: true })
     expect(ben.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('keeps the numbers as tables, a row a minute, when it cannot be drawn', async () => {
-    library.createChart.mockImplementation(() => {
+    library.make.mockImplementation(() => {
       throw new Error('no canvas')
     })
     const { container } = render(<MatchCharts course={COURSE} names={['Ann', 'Ben']} jumps />)
@@ -278,10 +297,12 @@ describe('MatchCharts', () => {
   it('draws nothing once it is gone, and hears no wheel before it is there', async () => {
     const { container, unmount } = render(<MatchCharts course={COURSE} names={['Ann', 'Ben']} jumps />)
     expect(fireEvent.wheel(canvas(container), { deltaY: -50, ctrlKey: true, cancelable: true })).toBe(true)
+    pointer(container, 'pointermove', 50)
+    fireEvent.click(canvas(container), { clientX: 50 })
     act(() => tellTime(35))
     expect(playhead(container).hidden).toBe(true)
     unmount()
     await act(async () => {})
-    expect(library.createChart).not.toHaveBeenCalled()
+    expect(library.make).not.toHaveBeenCalled()
   })
 })

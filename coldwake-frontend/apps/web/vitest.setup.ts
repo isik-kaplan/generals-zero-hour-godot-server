@@ -25,6 +25,13 @@ afterEach(() => {
   expect(keyless.splice(0)).toEqual([])
 })
 
+// jsdom has no ResizeObserver, which every chart starts; a test of what it does sets its own.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 // jsdom has no matchMedia, which next-themes and sonner call on mount. Guarded: the server project has no window.
 if (typeof window !== 'undefined')
   window.matchMedia ??= (query: string) => ({

@@ -378,6 +378,7 @@ export const SHARDS = {
     'src/components/app-matches/WatchClosed.tsx',
     'src/components/app-matches/WatchShowcase.tsx',
     'src/components/app-matches/WeekChart.tsx',
+    'src/components/app-matches/plot.ts',
     'src/components/app/Filters/FilterMenu.tsx',
     'src/components/app/Units.tsx',
     'src/components/app/sprites.ts',

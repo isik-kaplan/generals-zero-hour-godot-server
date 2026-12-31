@@ -2,26 +2,31 @@ import { RatingChart } from '@/components/app-matches/RatingChart'
 import { type Line, TimeChart } from '@/components/app-matches/TimeChart'
 
 import { ANN, match } from '../../support/matches'
-import { act, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const chart = vi.hoisted(() => {
-  const series = { setData: vi.fn() }
-  return {
-    series,
-    addSeries: vi.fn((_kind: string, _options: { priceFormat: { formatter: (value: number) => string } }) => series),
-    timeScale: () => ({ fitContent: vi.fn() }),
-    subscribeCrosshairMove: vi.fn((_hear: (at: { time?: number }) => void) => {}),
-    subscribeClick: vi.fn((_hear: (at: { time?: number }) => void) => {}),
-    remove: vi.fn(),
-  }
-})
-const library = vi.hoisted(() => ({ createChart: vi.fn(), createSeriesMarkers: vi.fn() }))
-vi.mock('lightweight-charts', () => ({
-  ...library,
-  CrosshairMode: { Magnet: 1 },
-  HistogramSeries: 'bars',
-  LineSeries: 'line',
+type Plot = {
+  ctx: Record<string, unknown>
+  cursor: { idx: number | null; left: number }
+  valToPos: () => number
+  width: number
+}
+type Options = {
+  scales: Record<'x' | 'y', { range?: (_: unknown, min: number, max: number) => number[] }>
+  axes: { splits?: (plot: Plot) => number[]; values: (_: unknown, splits: number[]) => string[] }[]
+  series: { stroke?: string; fill?: string }[]
+  hooks: Record<'setCursor' | 'draw', ((plot: Plot) => void)[]>
+}
+const library = vi.hoisted(() => ({ make: vi.fn(), destroy: vi.fn(), setSize: vi.fn(), bars: vi.fn() }))
+vi.mock('uplot', () => ({
+  default: class {
+    static paths = { bars: library.bars }
+    destroy = library.destroy
+    setSize = library.setSize
+    constructor(...from: unknown[]) {
+      library.make(...from)
+    }
+  },
 }))
 vi.mock('@/lib/chartColor', () => ({ chartColor: (_: HTMLElement, token: string) => token }))
 const jumpTo = vi.hoisted(() => vi.fn())
@@ -37,62 +42,105 @@ const LINES: Line[] = [
     ],
   },
 ]
-const drawn = () => waitFor(() => expect(chart.series.setData).toHaveBeenCalled())
+/** What the library was asked to draw. */
+async function drawn() {
+  await waitFor(() => expect(library.make).toHaveBeenCalled())
+  return library.make.mock.lastCall as [Options, (number | null)[][], HTMLElement]
+}
+const plot = (idx: number | null, left = 5): Plot => ({
+  ctx: { save: vi.fn(), restore: vi.fn(), fillText: vi.fn() },
+  cursor: { idx, left },
+  valToPos: () => 100,
+  width: 180,
+})
+const resize = vi.hoisted(() => ({ now: () => {} }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(hear: () => void) {
+        resize.now = hear
+      }
+      observe() {}
+      disconnect() {}
+    }
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
 
 describe('TimeChart', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    library.createChart.mockReturnValue(chart)
-  })
-
   it('draws a line with its gaps and marks, and says what is pointed at', async () => {
-    render(
-      <TimeChart label="Income" time="Time" lines={LINES} marks={[{ line: 0, at: 60, text: '2' }]} percent jumps />
-    )
-    await drawn()
+    const marks = [
+      { line: 0, at: 0, text: '2' },
+      { line: 0, at: 60, text: '3' },
+    ]
+    render(<TimeChart label="Income" time="Time" lines={LINES} marks={marks} percent jumps />)
+    const [options, data] = await drawn()
 
-    expect(chart.addSeries.mock.calls[0][0]).toBe('line')
-    expect(chart.addSeries.mock.calls[0][1].priceFormat.formatter(1234)).toBe('1,234%')
-    expect(chart.addSeries.mock.calls[0][1].priceFormat.formatter(2.5)).toBe('')
-    expect(chart.series.setData).toHaveBeenCalledWith([{ time: 0, value: 5 }, { time: 60 }])
-    expect(library.createSeriesMarkers.mock.calls[0][1]).toMatchObject([{ time: 60, text: '2', color: '--line-1' }])
-    const [, options] = library.createChart.mock.calls[0]
-    expect(options.timeScale.tickMarkFormatter(60)).toBe('1:00')
-    expect(options.localization.timeFormatter(90)).toBe('1:30')
+    expect(data).toEqual([
+      [0, 60],
+      [5, null],
+    ])
+    const [time, amount] = options.axes
+    expect(amount.values(null, [1234, 2.5])).toEqual(['1,234%', ''])
+    expect(time.values(null, [60, 90])).toEqual(['1:00', '1:30'])
+    expect(time.splits!(plot(null))).toEqual([0, 60])
+    expect(time.splits!({ ...plot(null), width: 90 })).toEqual([0])
+    expect(options.scales.x.range!(null, 0, 60)).toEqual([0, 60])
+    // Nothing is known of the second moment, so nothing stands there.
+    const canvas = plot(null)
+    options.hooks.draw[0](canvas)
+    expect(canvas.ctx.fillText).toHaveBeenCalledExactlyOnceWith('2', 100, 100 - 8 * devicePixelRatio)
+    act(() => resize.now())
+    expect(library.setSize).toHaveBeenCalledOnce()
 
-    const [point] = chart.subscribeCrosshairMove.mock.calls[0]
-    act(() => point({ time: 0 }))
+    const [point] = options.hooks.setCursor
+    act(() => point(plot(0)))
     expect(screen.getByText('5%', { selector: 'p strong' })).toBeTruthy()
-    act(() => point({}))
+    act(() => point(plot(0, -10)))
     expect(screen.queryByText('5%', { selector: 'p strong' })).toBeNull()
   })
 
   it('sends the player to the moment pressed, only where the times are of a match', async () => {
     const { unmount } = render(<TimeChart label="Income" time="Time" lines={LINES} jumps />)
-    await drawn()
-    const [press] = chart.subscribeClick.mock.calls[0]
-    press({})
+    const [options, , element] = await drawn()
+    fireEvent.click(element)
     expect(jumpTo).not.toHaveBeenCalled()
-    press({ time: 60 })
+    act(() => options.hooks.setCursor[0](plot(1)))
+    fireEvent.click(element)
     expect(jumpTo).toHaveBeenCalledExactlyOnceWith(60)
     unmount()
-    expect(chart.remove).toHaveBeenCalledOnce()
+    expect(library.destroy).toHaveBeenCalledOnce()
+  })
 
-    vi.clearAllMocks()
+  it('draws bars from nothing on, each half beside its time', async () => {
     render(<TimeChart label="Days" time="Day" lines={LINES} bars />)
-    await drawn()
-    expect(chart.addSeries.mock.calls[0][0]).toBe('bars')
-    expect(chart.subscribeClick).not.toHaveBeenCalled()
+    const [options, , element] = await drawn()
+    expect(library.bars).toHaveBeenCalledOnce()
+    expect(options.series[1].fill).toBe('--line-1')
+    expect(options.scales.x.range!(null, 0, 60)).toEqual([-30, 90])
+    expect(options.scales.y.range!(null, 3, 7)).toEqual([0, 7])
+    act(() => options.hooks.setCursor[0](plot(1)))
+    fireEvent.click(element)
+    expect(jumpTo).not.toHaveBeenCalled()
+  })
+
+  it('gives a single time room of its own', async () => {
+    render(<TimeChart label="Days" time="Day" lines={[{ ...LINES[0], points: [{ at: 50, value: 1 }] }]} />)
+    const [options] = await drawn()
+    expect(options.scales.x.range!(null, 50, 50)).toEqual([49, 51])
   })
 
   it('draws nothing once it is gone', async () => {
     render(<TimeChart label="Days" time="Day" lines={LINES} />).unmount()
     await act(async () => {})
-    expect(library.createChart).not.toHaveBeenCalled()
+    expect(library.make).not.toHaveBeenCalled()
   })
 
   it('keeps the numbers as a table when it cannot be drawn', async () => {
-    library.createChart.mockImplementation(() => {
+    library.make.mockImplementationOnce(() => {
       throw new Error('no canvas')
     })
     const { container } = render(<TimeChart label="Days" time="Day" lines={LINES} />)
@@ -104,7 +152,6 @@ describe('TimeChart', () => {
 describe('RatingChart', () => {
   it('draws the rating after each match, oldest first, the later of two at once', async () => {
     vi.clearAllMocks()
-    library.createChart.mockReturnValue(chart)
     const rated = (created_at: string, rating_after: number | null) =>
       match({ created_at, players: [{ ...ANN, rating_after }] })
     const matches = [
@@ -114,7 +161,7 @@ describe('RatingChart', () => {
       rated('2027-01-04T10:00:00Z', null),
     ]
     render(<RatingChart matches={matches} player="ann" t={((key: string) => key) as never} />)
-    await drawn()
-    expect(chart.series.setData.mock.calls[0][0].map(({ value }: { value: number }) => value)).toEqual([1510, 1530])
+    const [, data] = await drawn()
+    expect(data[1]).toEqual([1510, 1530])
   })
 })
