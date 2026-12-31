@@ -25,7 +25,6 @@ import {
 } from '@/components/base/sidebar'
 
 import { type NavItem, litHref, navGroups } from '@/lib/navGroups'
-import { cn } from '@/lib/utils'
 
 export type DashboardNavItem = NavItem
 
@@ -157,7 +156,7 @@ export function DashboardShell({
             </SidebarMenu>
           </SidebarFooter>
         </Sidebar>
-        <SidebarInset className={cn('min-h-0 overflow-y-auto', wide && 'worn')}>
+        <SidebarInset className="worn min-h-0 overflow-y-auto">
           {wide ? (
             children
           ) : (

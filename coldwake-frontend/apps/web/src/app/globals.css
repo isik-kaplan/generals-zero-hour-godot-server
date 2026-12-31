@@ -335,6 +335,13 @@ body {
 @utility worn {
   background-image: url("/pictures/worn.webp");
 }
+/* The bars around every page, on the site, the profile and the admin alike: one solid colour a step off the page's, as
+   scratched as the page is, and the site's own orange for where one is. */
+.field {
+  --sidebar: color-mix(in oklab, var(--background) 94%, var(--foreground));
+  --primary: oklch(68% var(--brand-chroma) var(--brand-hue));
+  --primary-foreground: oklch(19% 0.02 60);
+}
 @utility painted {
   background-image: url("/pictures/chips-top.webp"), url("/pictures/chips-bottom.webp"), url("/pictures/paint.webp");
   background-repeat: repeat-x, repeat-x, repeat;

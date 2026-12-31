@@ -136,7 +136,7 @@ export function Sidebar({
         <DrawerContent
           data-sidebar="sidebar"
           data-mobile="true"
-          className="bg-sidebar p-0 text-sidebar-foreground [--drawer-content-width:18rem]!"
+          className="field worn bg-sidebar p-0 text-sidebar-foreground [--drawer-content-width:18rem]!"
         >
           <DrawerTitle className="sr-only">{label}</DrawerTitle>
           <div className="flex h-full w-full flex-col">{children}</div>
@@ -165,7 +165,7 @@ export function Sidebar({
           className
         )}
       >
-        <div data-sidebar="sidebar" data-slot="sidebar-inner" className="flex size-full flex-col bg-sidebar">
+        <div data-sidebar="sidebar" data-slot="sidebar-inner" className="field worn flex size-full flex-col bg-sidebar">
           {children}
         </div>
       </div>
@@ -284,7 +284,7 @@ export function SidebarMenuItem({ className, ...props }: React.ComponentProps<'l
 }
 
 const MENU_BUTTON =
-  'flex h-11 w-full items-center gap-2 overflow-hidden border-l-2 border-l-transparent px-3 py-2 text-left text-[0.8125rem] text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[width,height,padding] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:border-l-0 group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-active:border-l-primary data-active:worn data-active:bg-sidebar-active data-active:font-semibold data-active:text-sidebar-active-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate'
+  'flex h-11 w-full items-center gap-2 overflow-hidden border-l-2 border-l-transparent px-3 py-2 text-left text-[0.8125rem] text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[width,height,padding] group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:border-l-0 group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-active:border-l-primary data-active:bg-primary data-active:painted data-active:font-semibold data-active:text-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate'
 
 /** One destination; `render` is the link it is. Shuts the drawer it may sit in, since the page it opens is behind it. */
 export function SidebarMenuButton({

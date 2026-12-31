@@ -9,7 +9,9 @@ What the public site and the player's pages look like, and why. The colours and 
   is grey-blue. Sides have a mark and a colour each, never the colour alone.
 - **Type**: Barlow Condensed for titles, ratings and big numbers; the plain face for everything read. Numbers in columns
   are of one width.
-- **Wear**: scratches and stains on the page's ground, the top bar, card headers and filled buttons. Never under tables or
+- **Bars**: the top bar and the navigation are one solid colour, a step off the page's, with the page's own faint
+  scratches, on the site, the profile and the admin alike. The page one is on is painted in the site's orange.
+- **Wear**: scratches and stains on the page's ground, the bars, card headers and filled buttons. Never under tables or
   text to be read.
 - **Pictures**: `Units` puts one to three small pixel art units of our own on the line under a title, two screen pixels to
   one of theirs. No pictures behind text, no scenes, no large art. They say nothing the text doesn't, and phones do

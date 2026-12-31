@@ -45,7 +45,7 @@ export function TopBar({
     </>
   )
   return (
-    <header className="worn flex h-14 shrink-0 items-center justify-between gap-4 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground">
+    <header className="field worn flex h-14 shrink-0 items-center justify-between gap-4 border-b border-sidebar-border bg-sidebar px-4 text-sidebar-foreground">
       <div className="flex min-w-0 items-center gap-2">
         {leading}
         {home ? (

@@ -89,7 +89,7 @@ describe('Sidebar on a wide screen', () => {
     const people = screen.getByRole('link', { name: 'People' })
     expect(people.hasAttribute('data-active')).toBe(true)
     expect(people.className).toContain('button')
-    expect(people.className).toContain('data-active:bg-sidebar-active')
+    expect(people.className).toContain('data-active:bg-primary')
     expect(screen.getByRole('link', { name: 'Groups' }).hasAttribute('data-active')).toBe(false)
     expect(screen.getByRole('button', { name: 'Toggle' }).className).toContain('trigger')
     const rail = screen.getByRole('button', { name: 'Edge' })
