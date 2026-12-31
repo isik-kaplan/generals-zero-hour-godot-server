@@ -1,0 +1,7 @@
+{% extends "account/email/base/base.txt" %}
+
+{% block content %}
+    {% autoescape off %}
+        {% blocktrans with date=deleted_on|date:"DATE_FORMAT" %}Your {{ site_name }} account was deleted on {{ date }}. This can't be undone, and you can't sign in to it again.{% endblocktrans %}
+    {% endautoescape %}
+{% endblock content %}

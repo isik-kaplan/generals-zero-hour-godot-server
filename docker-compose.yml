@@ -1,0 +1,433 @@
+# What the database and its `backup` container both read: Postgres ships its WAL through the same pgBackRest.
+x-backup-environment: &backup-environment
+  POSTGRES_DB: ${COLDWAKE__DB__NAME}
+  POSTGRES_USER: ${COLDWAKE__DB__USER}
+  DEBUG: ${COLDWAKE__DEBUG:-false}
+  BACKUP_ENABLED: ${COLDWAKE__BACKUP__ENABLED:-}
+  BACKUP_RETENTION_DAYS: ${COLDWAKE__BACKUP__RETENTION_DAYS:-14}
+  BACKUP_REMOTE_TYPE: ${COLDWAKE__BACKUP__REMOTE__TYPE:-}
+  BACKUP_REMOTE_PATH: ${COLDWAKE__BACKUP__REMOTE__PATH:-}
+  BACKUP_REMOTE_PASSPHRASE: ${COLDWAKE__BACKUP__REMOTE__PASSPHRASE:-}
+  BACKUP_REMOTE_SFTP_PRIVATE_KEY: ${COLDWAKE__BACKUP__REMOTE__SFTP_PRIVATE_KEY:-}
+  BACKUP_REMOTE_GCS_KEY: ${COLDWAKE__BACKUP__REMOTE__GCS_KEY:-}
+  # pgBackRest's repo2-* options, by name: add a line here for one not listed.
+  BACKUP_REMOTE_OPTION_S3_BUCKET: ${COLDWAKE__BACKUP__REMOTE__S3_BUCKET:-}
+  BACKUP_REMOTE_OPTION_S3_ENDPOINT: ${COLDWAKE__BACKUP__REMOTE__S3_ENDPOINT:-}
+  BACKUP_REMOTE_OPTION_S3_REGION: ${COLDWAKE__BACKUP__REMOTE__S3_REGION:-}
+  BACKUP_REMOTE_OPTION_S3_KEY: ${COLDWAKE__BACKUP__REMOTE__S3_KEY:-}
+  BACKUP_REMOTE_OPTION_S3_KEY_SECRET: ${COLDWAKE__BACKUP__REMOTE__S3_KEY_SECRET:-}
+  BACKUP_REMOTE_OPTION_S3_URI_STYLE: ${COLDWAKE__BACKUP__REMOTE__S3_URI_STYLE:-}
+  BACKUP_REMOTE_OPTION_SFTP_HOST: ${COLDWAKE__BACKUP__REMOTE__SFTP_HOST:-}
+  BACKUP_REMOTE_OPTION_SFTP_HOST_PORT: ${COLDWAKE__BACKUP__REMOTE__SFTP_HOST_PORT:-}
+  BACKUP_REMOTE_OPTION_SFTP_HOST_USER: ${COLDWAKE__BACKUP__REMOTE__SFTP_HOST_USER:-}
+  BACKUP_REMOTE_OPTION_SFTP_HOST_KEY_CHECK_TYPE: ${COLDWAKE__BACKUP__REMOTE__SFTP_HOST_KEY_CHECK_TYPE:-}
+  BACKUP_REMOTE_OPTION_SFTP_HOST_FINGERPRINT: ${COLDWAKE__BACKUP__REMOTE__SFTP_HOST_FINGERPRINT:-}
+  BACKUP_REMOTE_OPTION_GCS_BUCKET: ${COLDWAKE__BACKUP__REMOTE__GCS_BUCKET:-}
+  BACKUP_REMOTE_OPTION_GCS_KEY_TYPE: ${COLDWAKE__BACKUP__REMOTE__GCS_KEY_TYPE:-}
+  BACKUP_REMOTE_OPTION_AZURE_ACCOUNT: ${COLDWAKE__BACKUP__REMOTE__AZURE_ACCOUNT:-}
+  BACKUP_REMOTE_OPTION_AZURE_CONTAINER: ${COLDWAKE__BACKUP__REMOTE__AZURE_CONTAINER:-}
+  BACKUP_REMOTE_OPTION_AZURE_KEY: ${COLDWAKE__BACKUP__REMOTE__AZURE_KEY:-}
+
+services:
+  database:
+    build:
+      context: ./database
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-database:latest
+    # Its own credentials, not all of .env: each service holds only the secrets it needs.
+    environment:
+      <<: *backup-environment
+      POSTGRES_PASSWORD: ${COLDWAKE__DB__PASSWORD}
+    # Every WAL segment goes to the backups as it's written; with backups off, the wrapper drops it.
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest-env archive-push %p
+      - -c
+      - archive_timeout=${COLDWAKE__BACKUP__ARCHIVE_INTERVAL:-60s}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - backups:/var/lib/pgbackrest
+      # Its socket, shared with `backup`, which reaches Postgres only through it.
+      - postgres_socket:/var/run/postgresql
+    networks:
+      - internal
+      # Out to a remote backup repo, which archive_command ships WAL to. No ports: nothing outside reaches it.
+      - external
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${COLDWAKE__DB__USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Takes the backups on schedule (backup.py). Restores run in it too, with the database stopped:
+  # `docker compose run --rm backup backup restore [--to TIME] [--from remote]`.
+  backup:
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-database:latest
+    command: ["backup", "schedule"]
+    user: postgres
+    environment:
+      <<: *backup-environment
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - backups:/var/lib/pgbackrest
+      - postgres_socket:/var/run/postgresql
+    # Remote repos are reached over the internet.
+    networks:
+      - external
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Fails on a WAL segment Postgres couldn't ship, or a repo with no backup in 26 hours.
+      test: ["CMD", "backup", "health"]
+      interval: 5m
+      timeout: 1m
+      retries: 2
+      # The first full backup, which a large database takes a while over; checked every 30s meanwhile.
+      start_period: 1h
+      start_interval: 30s
+
+  broker:
+    build:
+      context: ./broker
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-broker:latest
+    environment:
+      RABBITMQ_DEFAULT_USER: ${COLDWAKE__BROKER__USER}
+      RABBITMQ_DEFAULT_PASS: ${COLDWAKE__BROKER__PASSWORD}
+    networks:
+      - internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+
+  # Rate-limit counts and the cache: nothing in it needs to survive a restart, so no persistence.
+  # Only under the redis profile, for CACHE__BACKEND=redis on this host.
+  cache:
+    image: redis:8.8-alpine
+    profiles: ["redis"]
+    command:
+      - redis-server
+      - --requirepass
+      - ${COLDWAKE__CACHE__PASSWORD}
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    environment:
+      # For the healthcheck's redis-cli; the server takes --requirepass.
+      REDISCLI_AUTH: ${COLDWAKE__CACHE__PASSWORD}
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+
+  # S3-compatible object storage: Garage, one node, under the local-storage profile. The backend's tests
+  # always use it; the app does for STORAGE__BACKEND=s3 pointed here, in dev or in production.
+  storage:
+    build:
+      context: ./storage
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-storage:latest
+    profiles: ["local-storage"]
+    environment:
+      # The entrypoint ensures this key and bucket on every start; the app never creates one.
+      BUCKET_NAME: ${COLDWAKE__STORAGE__BUCKET_NAME}
+      REGION_NAME: ${COLDWAKE__STORAGE__REGION_NAME}
+      ACCESS_KEY_ID: ${COLDWAKE__STORAGE__ACCESS_KEY_ID}
+      SECRET_ACCESS_KEY: ${COLDWAKE__STORAGE__SECRET_ACCESS_KEY}
+      RPC_SECRET: ${COLDWAKE__STORAGE__RPC_SECRET}
+      KEY_CAN_CREATE_BUCKETS: ${COLDWAKE__STORAGE__KEY_CAN_CREATE_BUCKETS}
+    volumes:
+      - storage_data:/var/lib/garage
+    networks:
+      - internal
+      # Docker publishes no ports for a container on internal networks only.
+      - external
+    ports:
+      # Loopback only, for inspecting by hand.
+      - "127.0.0.1:${COLDWAKE__STORAGE__PORT:-3900}:3900"
+    restart: unless-stopped
+    healthcheck:
+      # Ready only once the key and bucket exist, so the backend never starts before them.
+      test: ["CMD-SHELL", "test -f /tmp/ready && garage status >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./coldwake
+      dockerfile: Dockerfile
+      args:
+        BUILD: ${BUILD:-dev}
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-backend:latest
+    env_file: .env
+    volumes:
+      - ./coldwake:/coldwake
+      # Where STORAGE__BACKEND=disk keeps uploads.
+      - media:/media
+    networks:
+      internal:
+        # nginx targets this, not "backend": on two networks the bare name may resolve to either one.
+        aliases:
+          - backend-internal
+      external:
+    depends_on:
+      database:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+        # Only while the redis profile runs it.
+        required: false
+      storage:
+        condition: service_healthy
+        # Only while the local-storage profile runs it.
+        required: false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # A first boot migrates every app and collects static files before uwsgi listens: more than ten retries.
+      start_period: 300s
+
+  worker:
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-backend:latest
+    command: celery -A coldwake worker
+    env_file: .env
+    volumes:
+      - ./coldwake:/coldwake
+      # Where STORAGE__BACKEND=disk keeps uploads.
+      - media:/media
+    networks:
+      - internal
+      - external
+    depends_on:
+      database:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Healthy while this worker answers through the broker; a worker cut off from it stops answering.
+      test: ["CMD-SHELL", "celery -A coldwake inspect ping -d celery@$$HOSTNAME --timeout 10 > /dev/null"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
+
+  scheduler:
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-backend:latest
+    command: celery -A coldwake beat
+    env_file: .env
+    volumes:
+      - ./coldwake:/coldwake
+      # Where STORAGE__BACKEND=disk keeps uploads.
+      - media:/media
+    networks:
+      - internal
+      - external
+    depends_on:
+      database:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Beat ticks at least every CELERY_BEAT_MAX_LOOP_INTERVAL (30s), touching the heartbeat; two minutes is a hung beat.
+      test: ["CMD-SHELL", "find /tmp/beat-heartbeat -mmin -2 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # The frontend suites, as CI runs them: `docker compose run --rm frontend-test`.
+  frontend-test:
+    build:
+      context: ./coldwake-frontend
+      dockerfile: apps/web/Dockerfile
+      target: tester
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-frontend-test:latest
+    profiles: ["test"]
+    working_dir: /repo
+    volumes:
+      # Live sources, but the image's own node_modules, which are built for its platform.
+      - ./coldwake-frontend:/repo
+      - /repo/node_modules
+      - /repo/apps/web/node_modules
+      - /repo/packages/api/node_modules
+      - /repo/packages/auth-api/node_modules
+
+  frontend:
+    build:
+      context: ./coldwake-frontend
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Build-time: next build inlines them into the client bundle. The rate is the backend's, so a trace is
+        # sampled on both sides or neither.
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: ${COLDWAKE__SENTRY__TRACES_SAMPLE_RATE:-0}
+        SENTRY_ORG: ${SENTRY_ORG:-}
+        SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+      # Empty when unset, which builds without source maps.
+      secrets: [sentry_auth_token]
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-frontend:latest
+    # Named one by one: none of the backend's secrets belong in the public-facing process.
+    environment:
+      COLDWAKE__DOMAIN: ${COLDWAKE__DOMAIN}
+      COLDWAKE__LEGAL_DOCUMENTS__ENABLED: ${COLDWAKE__LEGAL_DOCUMENTS__ENABLED:-false}
+      COLDWAKE__SOCIAL_LOGIN__ENABLED: ${COLDWAKE__SOCIAL_LOGIN__ENABLED:-false}
+      COLDWAKE__SOCIAL_LOGIN__PROVIDERS: ${COLDWAKE__SOCIAL_LOGIN__PROVIDERS:-}
+      COLDWAKE__SOCIAL_LOGIN__ICONS: ${COLDWAKE__SOCIAL_LOGIN__ICONS:-}
+      COLDWAKE__SOCIAL_LOGIN__ONLY: ${COLDWAKE__SOCIAL_LOGIN__ONLY:-false}
+      COLDWAKE__ACCOUNTS__NAME_REQUIREMENT: ${COLDWAKE__ACCOUNTS__NAME_REQUIREMENT:-username_only}
+      COLDWAKE__ANALYTICS__TOOL: ${COLDWAKE__ANALYTICS__TOOL:-none}
+      COLDWAKE__ANALYTICS__SITE: ${COLDWAKE__ANALYTICS__SITE:-}
+      COLDWAKE__ANALYTICS__HOST: ${COLDWAKE__ANALYTICS__HOST:-}
+      COLDWAKE__MFA__ENABLED: ${COLDWAKE__MFA__ENABLED:-true}
+      COLDWAKE_SERVER__SENTRY__DSN: ${COLDWAKE_SERVER__SENTRY__DSN:-}
+      COLDWAKE_SERVER__SENTRY__TRACES_SAMPLE_RATE: ${COLDWAKE__SENTRY__TRACES_SAMPLE_RATE:-0}
+      # A secret, so under the server-only prefix.
+      COLDWAKE_SERVER__FRONTEND_KEY: ${COLDWAKE__FRONTEND_KEY:-}
+      COLDWAKE_SERVER__GAME_PICTURES: ${COLDWAKE__GAME_PICTURES:-false}
+      COLDWAKE_SERVER__APP_LINKS__APPLE_TEAM_ID: ${COLDWAKE__APP_LINKS__APPLE_TEAM_ID:-}
+      COLDWAKE_SERVER__APP_LINKS__ANDROID_CERT_SHA256: ${COLDWAKE__APP_LINKS__ANDROID_CERT_SHA256:-}
+      # Written by scripts/dev-tls.sh.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+      # Must outlast nginx's upstream keepalive_timeout, or nginx reuses connections Node already closed.
+      KEEP_ALIVE_TIMEOUT: 65000
+    volumes:
+      # Pictures of the game itself, for GAME_PICTURES: a folder of the server's, never in the project or an image.
+      - ${COLDWAKE__GAME_PICTURES_FOLDER:-game_pictures}:/repo/apps/web/public/game-pictures:ro
+    networks:
+      internal:
+        aliases:
+          - frontend-internal
+      external:
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      # Not "/": that renders the root layout, which calls the backend.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/manifest.webmanifest"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # The only service publishing a host port.
+  server:
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+    build:
+      context: ./coldwake-server
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-server:latest
+    # entrypoint.sh renders the nginx template with every variable here.
+    environment:
+      COLDWAKE__DOMAIN: ${COLDWAKE__DOMAIN}
+      COLDWAKE__FRONTEND_KEY: ${COLDWAKE__FRONTEND_KEY:-}
+      # external: a load balancer in front terminates TLS. docker-compose.self-tls.yml makes it self.
+      COLDWAKE__TLS__TERMINATION: external
+      # Empty: entrypoint.sh counts the load balancer and nginx, or nginx alone when it terminates TLS.
+      COLDWAKE__TRUSTED_PROXY_COUNT: ${COLDWAKE__TRUSTED_PROXY_COUNT:-}
+      COLDWAKE__RATE_LIMITS__ENABLED: ${COLDWAKE__RATE_LIMITS__ENABLED:-true}
+      COLDWAKE__RATE_LIMITS__REQUESTS_PER_SECOND: ${COLDWAKE__RATE_LIMITS__REQUESTS_PER_SECOND:-20}
+      # The ports browsers use, so links keep them when they are not 80 and 443.
+      COLDWAKE__HTTP_PORT: ${COLDWAKE__HTTP_PORT:-80}
+      COLDWAKE__HTTPS_PORT: ${COLDWAKE__HTTPS_PORT:-443}
+    volumes:
+      # Read-only: nginx sends stored files once the backend has said who may have one.
+      - media:/media:ro
+      # The game's own files for watching replays: a folder of the server's, never in the project or an image.
+      - ${COLDWAKE__MATCHES__GAME_FILES:-game_files}:/game-files:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    ports:
+      # Loopback unless HTTP_BIND says: a load balancer on this host. docker-compose.self-tls.yml adds 443.
+      - "${COLDWAKE__HTTP_BIND:-127.0.0.1}:${COLDWAKE__HTTP_PORT:-80}:80"
+    networks:
+      internal:
+        # So the frontend's server-side fetches go through nginx like a browser's, not straight to the backend.
+        aliases:
+          - api.${COLDWAKE__DOMAIN}
+          - admin.${COLDWAKE__DOMAIN}
+          - auth.${COLDWAKE__DOMAIN}
+      # Docker publishes no ports for a container on internal networks only. Also nginx's way out to a
+      # provider's bucket.
+      external:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  # The match server the games meet on, open to the internet on one UDP port. It knows nothing of the rest: no
+  # settings, no volume, a network of its own, and nothing it could write or start. The same lockdown as net/compose.yml
+  # in the game's repository. Pinned to a commit, so deploying the website leaves the matches being played alone.
+  match:
+    profiles: [match-server]
+    build: https://github.com/isik-kaplan/generals-zero-hour-godot.git#4b942fc1ddb28c2fcbf0f80880cd1d19d33eee6f:net
+    image: ${COMPOSE_PROJECT_NAME:-coldwake-server}-match:latest
+    # The port, and the public key tickets are checked with: empty, everybody is a guest.
+    command: ["8089", "${COLDWAKE__MATCHES__TICKET_PUBLIC_KEY:-}"]
+    ports:
+      - "${COLDWAKE__MATCHES__UDP_PORT:-8089}:8089/udp"
+    networks:
+      - match
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    memswap_limit: 768m
+    pids_limit: 16
+    cpus: 1
+    logging: { driver: json-file, options: { max-size: 1m, max-file: "2" } }
+    restart: unless-stopped
+
+secrets:
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN
+
+volumes:
+  postgres_data:
+  postgres_socket:
+  # pgBackRest's repo 1: this host's copy of every backup and WAL segment. Repo 2, the remote, is optional.
+  backups:
+  media:
+  # Both stay empty: only where no folder is named.
+  game_files:
+  game_pictures:
+  storage_data:
+
+networks:
+  # The match server alone.
+  match:
+  internal:
+    internal: true
+  external:
+    driver: bridge

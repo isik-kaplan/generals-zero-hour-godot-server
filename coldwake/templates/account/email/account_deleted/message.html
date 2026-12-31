@@ -1,0 +1,5 @@
+{% extends "account/email/base/base.html" %}
+
+{% block content %}
+        <mj-text>{% blocktrans with date=deleted_on|date:"DATE_FORMAT" %}Your {{ site_name }} account was deleted on {{ date }}. This can't be undone, and you can't sign in to it again.{% endblocktrans %}</mj-text>
+{% endblock content %}

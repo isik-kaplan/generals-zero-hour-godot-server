@@ -1,0 +1,114 @@
+{
+  "items": [
+    {
+      "name": "sessionid",
+      "kind": "cookie",
+      "purpose": "session",
+      "setBy": "site",
+      "lasts": "session"
+    },
+    {
+      "name": "csrftoken",
+      "kind": "cookie",
+      "purpose": "csrf",
+      "setBy": "site",
+      "lasts": "year"
+    },
+    {
+      "name": "sidebar_state",
+      "kind": "cookie",
+      "purpose": "sidebar",
+      "setBy": "site",
+      "lasts": "week",
+      "choice": "keep"
+    },
+    {
+      "name": "time_zone",
+      "kind": "cookie",
+      "purpose": "timeZone",
+      "setBy": "site",
+      "lasts": "year",
+      "choice": "keep"
+    },
+    {
+      "name": "theme",
+      "kind": "localStorage",
+      "purpose": "theme",
+      "setBy": "site",
+      "lasts": "cleared",
+      "choice": "keep"
+    },
+    {
+      "name": "replay-player",
+      "kind": "localStorage",
+      "purpose": "replayPlayer",
+      "setBy": "site",
+      "lasts": "cleared",
+      "choice": "keep"
+    },
+    {
+      "name": "pending-act",
+      "kind": "sessionStorage",
+      "purpose": "pendingAct",
+      "setBy": "site",
+      "lasts": "tab"
+    },
+    {
+      "name": "too-young",
+      "kind": "localStorage",
+      "purpose": "tooYoung",
+      "setBy": "site",
+      "lasts": "day",
+      "onlyWith": "minimumAge"
+    },
+    {
+      "name": "push-sw.js",
+      "kind": "serviceWorker",
+      "purpose": "push",
+      "setBy": "site",
+      "lasts": "cleared",
+      "choice": "push"
+    },
+    {
+      "name": "game-files",
+      "kind": "cacheStorage",
+      "purpose": "gameFiles",
+      "setBy": "site",
+      "lasts": "cleared",
+      "choice": "keep"
+    },
+    {
+      "name": "storage-off",
+      "kind": "localStorage",
+      "purpose": "storageOff",
+      "setBy": "site",
+      "lasts": "cleared"
+    },
+    {
+      "name": "analytics-choice",
+      "kind": "localStorage",
+      "purpose": "analyticsChoice",
+      "setBy": "site",
+      "lasts": "askedAgain",
+      "onlyWith": "google"
+    },
+    {
+      "name": "_ga",
+      "kind": "cookie",
+      "purpose": "gaVisitor",
+      "setBy": "google",
+      "lasts": "sixMonths",
+      "onlyWith": "google",
+      "choice": "analytics"
+    },
+    {
+      "name": "_ga_<id>",
+      "kind": "cookie",
+      "purpose": "gaVisit",
+      "setBy": "google",
+      "lasts": "sixMonths",
+      "onlyWith": "google",
+      "choice": "analytics"
+    }
+  ]
+}

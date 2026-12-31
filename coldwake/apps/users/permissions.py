@@ -1,0 +1,127 @@
+"""The permission vocabulary. Names are `where:action:what`, the same strings as OAuth scopes."""
+
+from isik.django.apps.permissions.declarations import (
+    PermissionDeclaration,
+    PermissionDeclarations,
+    PermissionVocabulary,
+)
+
+
+class Permission(PermissionDeclarations):
+    """The vocabulary. `Permission.FOO` is the string to pass to `has_perm`."""
+
+    # Separate from granting rights, which is a higher trust.
+    USERS_MANAGE_USER = PermissionDeclaration(
+        "users:manage:user",
+        label="See everybody's account, and activate or deactivate them",
+        delegatable=True,
+    )
+
+    # Safe to delegate: you may grant only what you hold, and a token's scopes cap that.
+    USERS_GRANT_RIGHTS = PermissionDeclaration(
+        "users:grant:rights",
+        label="Change what other people may do",
+        delegatable=True,
+        requires=("users:manage:user",),
+    )
+
+    # Deleting is for good. Non-delegatable: an application could empty the site. Needs the account to be seen.
+    USERS_DELETE_USER = PermissionDeclaration(
+        "users:delete:user",
+        label="Delete other people's accounts",
+        delegatable=False,
+        requires=("users:manage:user",),
+    )
+
+    # Everything about somebody in one file, though only they can open it. Non-delegatable, like deleting.
+    USERS_EXPORT_USER = PermissionDeclaration(
+        "users:export:user",
+        label="Have a copy of somebody's data prepared for them",
+        delegatable=False,
+        requires=("users:manage:user",),
+    )
+
+    # Asked of every player by the game. Nobody needs to hold it: it reaches only the person's own matches.
+    MATCHES_PLAY_ONLINE = PermissionDeclaration(
+        "matches:play:online",
+        label="Play online under your name, and report your matches",
+        delegatable=True,
+    )
+
+    # Raising who may sign in signs everybody else out. Non-delegatable: an application could lock the site.
+    USERS_MANAGE_SITE_SETTINGS = PermissionDeclaration(
+        "users:manage:site_settings",
+        label="Change who may sign in",
+        delegatable=False,
+    )
+
+    # Running a task now reaches everybody's data at once. Non-delegatable, like the settings.
+    SCHEDULING_MANAGE_SCHEDULED_TASK = PermissionDeclaration(
+        "scheduling:manage:scheduled_task",
+        label="Pause, resume and run the scheduled tasks",
+        delegatable=False,
+    )
+
+    # What ran names who started it and with what. Non-delegatable, like the tasks themselves.
+    TASKS_VIEW_TASK_RUN = PermissionDeclaration(
+        "tasks:view:task_run",
+        label="See what ran in the background, and who started it",
+        delegatable=False,
+    )
+
+    # Seeing is needed to choose what to stop. Starting a task is each task's own permission.
+    TASKS_MANAGE_TASK = PermissionDeclaration(
+        "tasks:manage:task",
+        label="Stop background tasks, and choose which runs and files are kept",
+        delegatable=False,
+        requires=("tasks:view:task_run",),
+    )
+
+    # What every signup agrees to. Non-delegatable: an application could rewrite the terms.
+    DOCUMENTS_MANAGE_LEGAL = PermissionDeclaration(
+        "documents:manage:legal",
+        label="Draft, publish and delete versions of the legal documents",
+        delegatable=False,
+    )
+
+    # The libraries' images, which published pages show. Non-delegatable, like the documents that show them.
+    ATTACHMENTS_MANAGE_ATTACHMENT = PermissionDeclaration(
+        "attachments:manage:attachment",
+        label="Upload, rename, move and delete the images in the attachment libraries",
+        delegatable=False,
+    )
+
+    # Features change what somebody may use, and a forced setting overrides their own choice. Non-delegatable.
+    FEATURES_GRANT_FEATURE = PermissionDeclaration(
+        "features:grant:feature",
+        label="Grant and revoke people's features, and force their settings",
+        delegatable=False,
+    )
+
+    # Reaches everybody, and may override what they chose. Non-delegatable, like the settings.
+    NOTIFICATIONS_MANAGE_NOTICE_POLICY = PermissionDeclaration(
+        "notifications:manage:notice_policy",
+        label="Change who gets each kind of notification, and where",
+        delegatable=False,
+    )
+
+    # Writes to anybody. Non-delegatable. Whom it goes to is found by what accounts hold, so they must be readable.
+    NOTIFICATIONS_SEND_ONE_OFF_NOTICE = PermissionDeclaration(
+        "notifications:send:one_off_notice",
+        label="Write one-off notices and send them to people",
+        delegatable=False,
+        requires=("users:manage:user",),
+    )
+
+    # Overrides what people turned off, so sending isn't enough.
+    NOTIFICATIONS_FORCE_ONE_OFF_NOTICE = PermissionDeclaration(
+        "notifications:force:one_off_notice",
+        label="Send one-off notices to people who turned them off",
+        delegatable=False,
+        requires=("notifications:send:one_off_notice",),
+    )
+
+
+VOCABULARY = PermissionVocabulary(Permission.declared())
+# The choices of every field taking a permission name.
+PERMISSION_NAMES = sorted(VOCABULARY.by_name)

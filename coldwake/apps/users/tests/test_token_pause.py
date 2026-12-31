@@ -1,0 +1,33 @@
+"""MFA__PAUSE_TOKENS: tokens never prove a second factor, so they wait while their owner must set one up."""
+
+import pytest
+from allauth.mfa.models import Authenticator
+from rest_framework.exceptions import PermissionDenied
+
+from apps.users.token_pause import refuse_a_paused_token
+
+
+@pytest.fixture
+def required(settings):
+    settings.MFA_REQUIRED = "everyone"
+
+
+@pytest.mark.django_db
+def test_while_on_a_token_of_somebody_without_a_factor_is_refused_with_the_gates_code(settings, alice, required):
+    settings.MFA_PAUSE_TOKENS = True
+
+    with pytest.raises(PermissionDenied) as refused:
+        refuse_a_paused_token(alice)
+
+    assert (str(refused.value.detail), refused.value.get_codes()) == (
+        "Set up two-factor authentication to go on.",
+        "second_factor_required",
+    )
+
+
+@pytest.mark.django_db
+def test_a_factor_or_the_switch_off_lets_the_token_work(settings, alice, required):
+    refuse_a_paused_token(alice)
+    settings.MFA_PAUSE_TOKENS = True
+    Authenticator.objects.create(user=alice, type=Authenticator.Type.TOTP, data={})
+    refuse_a_paused_token(alice)
